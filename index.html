@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>色彩共鸣 Color Sync</title>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        /* --- 全局样式：清新、现代、磨砂感 --- */
+        :root {
+            --bg-gradient: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            --glass: rgba(255, 255, 255, 0.7);
+            --glass-border: rgba(255, 255, 255, 0.5);
+            --shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
+            --primary: #4facfe;
+            --primary-grad: linear-gradient(to right, #4facfe 0%, #00f2fe 100%);
+            --accent: #ff5858;
+            --text-main: #2d3436;
+            --text-sub: #636e72;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #app {
+            width: 90%;
+            max-width: 480px;
+            position: relative;
+        }
+        /* --- 卡片容器 (Glassmorphism) --- */
+        .card {
+            background: var(--glass);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 24px;
+            padding: 24px;
+            box-shadow: var(--shadow);
+            margin-bottom: 20px;
+            transition: transform 0.3s ease;
+        }
+        /* --- 标题与文本 --- */
+        h1 {
+            font-size: 1.8rem;
+            font-weight: 800;
+            text-align: center;
+            margin: 0 0 10px 0;
+            background: var(--primary-grad);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        p { color: var(--text-sub); text-align: center; font-size: 0.95rem; margin: 5px 0 15px 0; line-height: 1.5; }
+        /* --- 按钮 --- */
+        .btn {
+            background: var(--primary-grad);
+            border: none;
+            color: white;
+            padding: 16px;
+            border-radius: 16px;
+            width: 100%;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(79, 172, 254, 0.4);
+            transition: transform 0.1s;
+            margin-bottom: 12px;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn:active { transform: scale(0.98); }
+        .btn:disabled { background: #ccc; box-shadow: none; cursor: not-allowed; opacity: 0.7; }
+        .btn.outline { background: transparent; border: 2px solid #ddd; color: var(--text-main); box-shadow: none; }
+        .btn.outline:hover { border-color: var(--primary); color: var(--primary); }
+        .btn.danger { background: var(--accent); box-shadow: 0 4px 15px rgba(255, 88, 88, 0.3); }
+        /* --- 输入框 --- */
+        input {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid transparent;
+            border-radius: 16px;
+            background: rgba(255,255,255,0.8);
+            font-size: 1.1rem;
+            text-align: center;
+            box-sizing: border-box;
+            outline: none;
+            margin-bottom: 15px;
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.05);
+            transition: 0.3s;
+        }
+        input:focus { border-color: var(--primary); background: #fff; }
+        /* --- 页面切换 --- */
+        .page { display: none; animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .page.active { display: block; }
+        @keyframes popIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        /* --- 游戏万色盘 --- */
+        .canvas-box {
+            position: relative;
+            width: 100%;
+            padding-top: 100%; /* 1:1 Aspect Ratio */
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+            background: #fff;
+            cursor: crosshair;
+            touch-action: none;
+            margin: 15px 0;
+        }
+        canvas {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        }
+        /* --- 标记点 (Marker) --- */
+        .marker {
+            position: absolute; width: 18px; height: 18px;
+            border: 3px solid #fff; border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            pointer-events: none;
+            z-index: 10;
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .marker::after { /* 增加一个小尖尖或者中心点 */
+            content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 4px;
+            background: #fff; border-radius: 50%; transform: translate(-50%, -50%);
+        }
+        .marker.target {
+            width: 30px; height: 30px; border: 4px dashed #333; background: transparent;
+            animation: spin 10s linear infinite; z-index: 5;
+        }
+        .marker.target::after { display: none; }
+        @keyframes spin { 100% { transform: translate(-50%, -50%) rotate(360deg); } }
+        /* --- 玩家列表项 --- */
+        .player-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 12px; margin-bottom: 8px;
+            background: rgba(255,255,255,0.6); border-radius: 12px;
+        }
+        .player-item.host { border-left: 4px solid var(--accent); }
+        .badge { font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; font-weight: bold; text-transform: uppercase; }
+        .badge-host { background: #ffe0e0; color: var(--accent); }
+        .badge-score { background: #e0f0ff; color: var(--primary); }
+        /* --- 颜色选项 --- */
+        .color-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 15px; }
+        .color-opt {
+            aspect-ratio: 1; border-radius: 12px; cursor: pointer;
+            border: 3px solid transparent; transition: 0.2s;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .color-opt.selected { transform: scale(1.1); border-color: #333; z-index: 2; }
+        /* --- 礼花粒子 --- */
+        .particle {
+            position: absolute;
+            width: 20px;
+            height:20px;
+            border-radius: 50%;
+            pointer-events: none;
+            animation: explode 3s ease-out forwards;
+        }
+        @keyframes explode {
+            0% { transform: scale(0); opacity: 1; }
+            100% { transform: scale(1) translate(var(--dx), var(--dy)); opacity: 0; }
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <div id="page-home" class="page active card">
+        <h1>🎨 Color Sync</h1>
+        <p>心有灵犀 · 色彩同步</p>
+        <input id="nicknameInput" placeholder="你的昵称" value="玩家" maxlength="12">
+        <div style="margin-top: 30px;">
+            <button id="createBtn" class="btn" onclick="initHost()">创建房间</button>
+            <div style="display: flex; gap: 10px;">
+                <input id="joinInput" placeholder="输入房间号" maxlength="36">
+                <button id="joinBtn" class="btn outline" style="width: auto; margin-bottom: 15px;" onclick="initClient()">加入</button>
+            </div>
+            <p id="statusMsg" style="font-size: 0.8rem; color: #999; margin-top: 0; min-height: 1.2em;"></p>
+        </div>
+    </div>
+    <div id="page-lobby" class="page card">
+        <h2>👫 玩家大厅</h2>
+        <div style="background: rgba(0,0,0,0.03); padding: 15px; border-radius: 12px; margin: 15px 0; text-align: center;">
+            <div style="font-size: 0.8rem; color: var(--text-sub);">房间号 (点击复制)</div>
+            <div id="roomIdDisplay" style="font-size: 1.5rem; font-weight: 800; color: var(--primary); margin-top: 5px; cursor: pointer; letter-spacing: 2px;" onclick="copyRoomId()">---</div>
+        </div>
+        <div id="lobbyList" style="margin-bottom: 20px;"></div>
+        <div id="hostLobbyControls" style="display: none;">
+            <button class="btn" onclick="startGame()">开始游戏</button>
+        </div>
+        <p id="clientWaitText" style="display: none;">等待房主开始...</p>
+        <button class="btn outline danger" onclick="exitGame()">退出房间</button>
+    </div>
+    <div id="page-game" class="page">
+        <div class="card" style="padding: 15px 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <span id="roundText" style="font-weight: 700; color: var(--text-sub);">Round 1</span>
+                <span id="roleBadge" class="badge badge-host">房主</span>
+            </div>
+            <div id="instruction" style="font-size: 1.1rem; font-weight: 800; text-align: center; color: var(--text-main);">
+                等待指令...
+            </div>
+        </div>
+        <div class="canvas-box" id="canvasContainer">
+            <canvas id="gameCanvas"></canvas>
+        </div>
+        <div id="hostControls" class="card" style="display: none;">
+            <p style="margin:0;">选择一个颜色，并向大家描述它：</p>
+            <div class="color-grid" id="colorGrid"></div>
+            <button id="confirmTargetBtn" class="btn" style="margin-top: 15px;" disabled onclick="confirmTarget()">确认目标</button>
+        </div>
+        <div id="revealControls" style="display: none; text-align: center;">
+            <button class="btn" onclick="reveal()">✨ 公布答案</button>
+            <p style="font-size: 0.8rem; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.5);">等待所有玩家做出选择...</p>
+        </div>
+        <div id="nextRoundControls" class="card" style="display: none;">
+            <button class="btn" onclick="nextRound()">进入下一轮 ➔</button>
+        </div>
+        <div id="scoreboard" class="card" style="display: none;">
+            <h2 style="font-size: 1.2rem; text-align: center;">当前分数</h2>
+            <div id="scoreList"></div>
+        </div>
+    </div>
+    <div id="page-result" class="page card">
+        <h1>🏆 游戏结束</h1>
+        <div id="resultList" style="margin: 20px 0;"></div>
+        <div id="awardsList" style="margin: 20px 0;"></div>
+        <div id="hostResultControls" style="display: none;">
+            <button class="btn" onclick="hostRestart()">再来一局</button>
+        </div>
+        <p id="clientResultWait" style="display: none;">等待房主决定...</p>
+        <button class="btn outline danger" onclick="exitGame()">退出房间</button>
+    </div>
+</div>
+<script>
+// --- 核心工具函数 ---
+const $ = id => document.getElementById(id);
+const showPage = pid => {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    $(pid).classList.add('active');
+};
+const setStatus = msg => $('statusMsg').innerText = msg;
+
+// --- 全局状态 ---
+let peer = null;
+let conn = null; // Client -> Host 连接
+let connections = []; // Host -> Clients 连接列表
+let myId = null;
+let isHost = false; // 是否是房间创建者（中心控制者）
+// 游戏状态 (Host 是单一信源)
+let players = []; // [{id, name, score, diffs: []}]
+let gameState = {
+    status: 'lobby', // lobby, playing, result
+    round: 0,
+    hostId: null, // 本轮主持人的ID
+    phase: 'idle', // choosing, guessing, revealed
+    target: null, // 目标点 {x, y}
+    options: [], // 备选点
+    guesses: {} // 玩家猜测 {pid: {x,y}}
+};
+
+// --- 网络连接逻辑 ---
+function initPeerBase(callback) {
+    setStatus("正在连接服务器...");
+    $('createBtn').disabled = true;
+    $('joinBtn').disabled = true;
+    peer = new Peer(null, { debug: 1 });
+    peer.on('open', (id) => {
+        myId = id;
+        console.log("Peer ID:", id);
+        setStatus("");
+        $('createBtn').disabled = false;
+        $('joinBtn').disabled = false;
+        callback(id);
+    });
+    peer.on('error', (err) => {
+        console.error(err);
+        setStatus("连接失败: " + err.type + "。请刷新重试。");
+        alert("网络连接出错，请检查网络或刷新页面。");
+        $('createBtn').disabled = false;
+        $('joinBtn').disabled = false;
+    });
+}
+
+// 1. 创建房间 (Host)
+function initHost() {
+    const nickname = $('nicknameInput').value.trim() || '房主';
+    initPeerBase((id) => {
+        isHost = true;
+        players = [{ id: id, name: nickname, score: 0, diffs: [] }];
+        $('roomIdDisplay').innerText = id;
+        showPage('page-lobby');
+        updateLobbyUI();
+        
+        // 监听连接
+        peer.on('connection', (c) => {
+            c.on('open', () => {
+                const newP = { id: c.peer, name: `玩家${players.length + 1}`, score: 0, diffs: [] };
+                players.push(newP);
+                connections.push(c);
+                syncState();
+                
+                c.on('data', (data) => handleHostData(data, c.peer));
+                c.on('close', () => {
+                    // 处理掉线
+                });
+            });
+        });
+    });
+}
+
+// 2. 加入房间 (Client)
+function initClient() {
+    const rid = $('joinInput').value.trim();
+    if (!rid) return alert("请输入房间号");
+    const nickname = $('nicknameInput').value.trim() || '玩家';
+    initPeerBase((id) => {
+        isHost = false;
+        conn = peer.connect(rid);
+        
+        conn.on('open', () => {
+            conn.send({ type: 'SET_NAME', name: nickname });
+            showPage('page-lobby');
+            $('roomIdDisplay').innerText = rid;
+            $('clientWaitText').style.display = 'block';
+            
+            conn.on('data', (data) => handleClientData(data));
+            conn.on('close', () => {
+                alert("与房主断开连接");
+                location.reload();
+            });
+        });
+        conn.on('error', (err) => {
+            alert("无法连接到该房间，请检查号码是否正确。");
+            location.reload();
+        });
+        
+        setTimeout(() => {
+            if(!conn.open) {
+                setStatus("连接超时，请检查房间号。");
+            }
+        }, 5000);
+    });
+}
+
+// --- 数据同步与处理 ---
+// Host: 广播全量状态
+function syncState() {
+    if (!isHost) return;
+    const packet = { type: 'SYNC', players, gameState };
+    connections.forEach(c => { if(c.open) c.send(packet); });
+    updateUI();
+}
+
+// Client: 接收状态
+function handleClientData(data) {
+    if (data.type === 'SYNC') {
+        players = data.players;
+        gameState = data.gameState;
+        updateUI();
+    }
+}
+
+// Host: 处理玩家操作
+function handleHostData(data, pid) {
+    if (data.type === 'SET_NAME') {
+        const player = players.find(p => p.id === pid);
+        if (player) player.name = data.name;
+        syncState();
+    } else if (data.type === 'GUESS') {
+        if (gameState.phase === 'guessing') {
+            gameState.guesses[pid] = data.pos;
+            syncState();
+        }
+    } else if (data.type === 'TARGET') {
+        if (gameState.phase === 'choosing' && gameState.hostId === pid) {
+            gameState.target = data.target;
+            gameState.phase = 'guessing';
+            syncState();
+        }
+    } else if (data.type === 'REVEAL') {
+        if (gameState.phase === 'guessing' && gameState.hostId === pid) {
+            doReveal();
+        }
+    } else if (data.type === 'NEXT_ROUND') {
+        if (gameState.phase === 'revealed' && gameState.hostId === pid) {
+            nextRoundLogic();
+        }
+    }
+}
+
+// --- 游戏逻辑流程 ---
+function startGame() {
+    if (!isHost) return;
+    if (players.length < 2) return alert("至少需要2人才能开始！");
+    gameState.status = 'playing';
+    gameState.round = 0;
+    players.forEach(p => { p.score = 0; p.diffs = []; });
+    nextRoundLogic();
+}
+
+function nextRoundLogic() {
+    gameState.round++;
+    if (gameState.round > players.length) {
+        gameState.status = 'result';
+    } else {
+        const hostIndex = (gameState.round - 1) % players.length;
+        gameState.hostId = players[hostIndex].id;
+        gameState.phase = 'choosing';
+        gameState.guesses = {};
+        gameState.target = null;
+        
+        gameState.options = [];
+        for(let i=0; i<4; i++) {
+            gameState.options.push({ x: Math.random(), y: Math.random() });
+        }
+    }
+    syncState();
+}
+
+function confirmTarget() {
+    if (!gameState.target) return;
+    if (isHost) {
+        gameState.phase = 'guessing';
+        syncState();
+    } else {
+        conn.send({ type: 'TARGET', target: gameState.target });
+    }
+}
+
+function reveal() {
+    if (isHost) {
+        doReveal();
+    } else {
+        conn.send({ type: 'REVEAL' });
+    }
+}
+
+function doReveal() {
+    const targetRGB = posToRGB(gameState.target.x, gameState.target.y);
+    let totalScore = 0;
+    let guessCount = 0;
+    let roundScores = {};
+    players.forEach(p => {
+        if (p.id === gameState.hostId) return;
+        const g = gameState.guesses[p.id];
+        let score = 0;
+        let diff = Infinity;
+        if (g) {
+            const guessRGB = posToRGB(g.x, g.y);
+            diff = Math.sqrt(
+                (guessRGB.r - targetRGB.r)**2 +
+                (guessRGB.g - targetRGB.g)**2 +
+                (guessRGB.b - targetRGB.b)**2
+            );
+            const k = 0.01;
+            score = Math.floor(100 * Math.exp(-k * diff));
+            guessCount++;
+            totalScore += score;
+        }
+        p.score += score;
+        p.diffs.push(diff);
+        roundScores[p.id] = score;
+    });
+    if (guessCount > 0) {
+        const host = players.find(p => p.id === gameState.hostId);
+        if (host) {
+            const hostScore = Math.floor(totalScore / guessCount);
+            host.score += hostScore;
+            roundScores[host.id] = hostScore;
+            host.diffs.push(0); // 主持人无diff
+        }
+    }
+    gameState.phase = 'revealed';
+    syncState();
+    // 检查高分庆祝
+    Object.entries(roundScores).forEach(([pid, score]) => {
+        if (score > 90) fireConfetti();
+    });
+}
+
+function nextRound() {
+    if (isHost) {
+        nextRoundLogic();
+    } else {
+        conn.send({ type: 'NEXT_ROUND' });
+    }
+}
+
+function hostRestart() {
+    if (!isHost) return;
+    startGame();
+}
+
+// --- UI 渲染逻辑 ---
+function updateUI() {
+    if (gameState.status === 'lobby') {
+        showPage('page-lobby');
+        updateLobbyUI();
+    } else if (gameState.status === 'playing') {
+        showPage('page-game');
+        renderGameUI();
+    } else if (gameState.status === 'result') {
+        showPage('page-result');
+        renderResultUI();
+    }
+}
+
+function updateLobbyUI() {
+    const list = $('lobbyList');
+    list.innerHTML = players.map(p => `
+        <div class="player-item ${p.id === gameState.hostId ? 'host' : ''}">
+            <span>${p.name} ${p.id === myId ? '(我)' : ''}</span>
+            ${p.id === players[0].id ? '<span class="badge badge-host">房主</span>' : ''}
+        </div>
+    `).join('');
+    
+    if (isHost) {
+        $('hostLobbyControls').style.display = 'block';
+        $('clientWaitText').style.display = 'none';
+    } else {
+        $('hostLobbyControls').style.display = 'none';
+        $('clientWaitText').style.display = 'block';
+    }
+}
+
+function renderGameUI() {
+    const amICurrentHost = (myId === gameState.hostId);
+    $('roundText').innerText = `Round ${gameState.round} / ${players.length}`;
+    $('roleBadge').innerText = amICurrentHost ? "我是主持人" : "我是猜题者";
+    $('roleBadge').className = `badge ${amICurrentHost ? 'badge-host' : 'badge-score'}`;
+    
+    $('hostControls').style.display = 'none';
+    $('revealControls').style.display = 'none';
+    $('nextRoundControls').style.display = 'none';
+    $('scoreboard').style.display = 'none';
+    
+    drawCanvas();
+    if (gameState.phase === 'choosing') {
+        renderMarkers([]);
+        
+        if (amICurrentHost) {
+            $('instruction').innerText = "请从下方选择颜色";
+            $('hostControls').style.display = 'block';
+            renderColorOptions();
+        } else {
+            const hostName = players.find(p => p.id === gameState.hostId)?.name || '主持人';
+            $('instruction').innerText = `等待 ${hostName} 描述颜色...`;
+        }
+    } else if (gameState.phase === 'guessing') {
+        const myGuess = gameState.guesses[myId];
+        renderMarkers(myGuess ? [{id: myId, x: myGuess.x, y: myGuess.y}] : []);
+        
+        if (amICurrentHost) {
+            $('instruction').innerText = "大家正在猜测...";
+            $('revealControls').style.display = 'block';
+        } else {
+            $('instruction').innerText = myGuess ? "已提交，等待结果..." : "点击色盘进行猜测！";
+        }
+    } else if (gameState.phase === 'revealed') {
+        $('instruction').innerText = "本轮结果";
+        const marks = [];
+        players.forEach(p => {
+            const g = gameState.guesses[p.id];
+            if (g) marks.push({id: p.id, x: g.x, y: g.y});
+        });
+        renderMarkers(marks, true);
+        
+        if (amICurrentHost) $('nextRoundControls').style.display = 'block';
+        
+        // 显示计分板
+        $('scoreboard').style.display = 'block';
+        const scoreList = $('scoreList');
+        scoreList.innerHTML = players.map(p => `
+            <div class="player-item">
+                <span>${p.name} ${p.id === myId ? '(我)' : ''}</span>
+                <span class="badge badge-score">${p.score} 分</span>
+            </div>
+        `).join('');
+    }
+}
+
+function renderResultUI() {
+    const list = $('resultList');
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    
+    list.innerHTML = sorted.map((p, i) => {
+        const medals = ['🥇', '🥈', '🥉'];
+        return `
+        <div class="player-item" style="border: 2px solid ${p.id===myId ? 'var(--primary)' : 'transparent'}">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span style="font-size:1.2rem;">${medals[i] || (i+1)+'.'}</span>
+                <span style="font-weight:bold;">${p.name}</span>
+            </div>
+            <span class="badge badge-score" style="font-size:1rem;">${p.score} 分</span>
+        </div>`;
+    }).join('');
+    if (isHost) {
+        $('hostResultControls').style.display = 'block';
+        $('clientResultWait').style.display = 'none';
+    } else {
+        $('hostResultControls').style.display = 'none';
+        $('clientResultWait').style.display = 'block';
+    }
+    // 奖项
+    renderAwards();
+}
+
+function renderAwards() {
+    const awards = calculateAwards();
+    const awardsList = $('awardsList');
+    awardsList.innerHTML = `
+        <h2 style="font-size: 1.2rem; text-align: center;">特别奖项</h2>
+        <div class="player-item"><span>色彩大师</span><span>${awards.colorMaster.name}</span></div>
+        <div class="player-item"><span>离谱之王</span><span>${awards.outlierKing.name}</span></div>
+        <div class="player-item"><span>运气选手</span><span>${awards.luckPlayer.name}</span></div>
+    `;
+}
+
+function calculateAwards() {
+    let colorMaster = {player: null, avg: Infinity};
+    let outlierKing = {player: null, max: 0};
+    let luckPlayer = {player: null, var: 0};
+    players.forEach(p => {
+        const validDiffs = p.diffs.filter(d => d !== 0 && isFinite(d));
+        if (validDiffs.length === 0) return;
+        const avg = validDiffs.reduce((a, b) => a + b, 0) / validDiffs.length;
+        const max = Math.max(...validDiffs);
+        const mean = avg;
+        const variance = validDiffs.reduce((a, b) => a + (b - mean)**2, 0) / validDiffs.length;
+        if (avg < colorMaster.avg) colorMaster = {player: p, avg};
+        if (max > outlierKing.max) outlierKing = {player: p, max};
+        if (variance > luckPlayer.var) luckPlayer = {player: p, var: variance};
+    });
+    return {
+        colorMaster: colorMaster.player || {name: '无人'},
+        outlierKing: outlierKing.player || {name: '无人'},
+        luckPlayer: luckPlayer.player || {name: '无人'}
+    };
+}
+
+// --- Canvas & 视觉 ---
+const cvs = $('gameCanvas');
+const ctx = cvs.getContext('2d');
+let cvsSize = 0;
+
+function drawCanvas() {
+    const container = $('canvasContainer');
+    if (!container.clientWidth) return;
+    
+    if (cvsSize !== container.clientWidth) {
+        cvsSize = container.clientWidth;
+        cvs.width = cvsSize;
+        cvs.height = cvsSize;
+    }
+    
+    // 使用像素级填充来精确匹配HSL
+    const imageData = ctx.createImageData(cvsSize, cvsSize);
+    for (let py = 0; py < cvsSize; py++) {
+        for (let px = 0; px < cvsSize; px++) {
+            const x = px / cvsSize;
+            const y = py / cvsSize;
+            const rgb = posToRGB(x, y);
+            const index = (py * cvsSize + px) * 4;
+            imageData.data[index] = rgb.r;
+            imageData.data[index + 1] = rgb.g;
+            imageData.data[index + 2] = rgb.b;
+            imageData.data[index + 3] = 255;
+        }
+    }
+    ctx.putImageData(imageData, 0, 0);
+}
+
+// HSL to RGB
+function hslToRgb(h, s, l) {
+    h = h % 360;
+    s /= 100;
+    l /= 100;
+    let r, g, b;
+    if (s === 0) {
+        r = g = b = l;
+    } else {
+        const hue2rgb = (p, q, t) => {
+            if (t < 0) t += 1;
+            if (t > 1) t -= 1;
+            if (t < 1/6) return p + (q - p) * 6 * t;
+            if (t < 1/2) return q;
+            if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+            return p;
+        };
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        r = hue2rgb(p, q, h / 360 + 1/3);
+        g = hue2rgb(p, q, h / 360);
+        b = hue2rgb(p, q, h / 360 - 1/3);
+    }
+    return { r: Math.round(r * 255), g: Math.round(g * 255), b: Math.round(b * 255) };
+}
+
+// 位置到RGB
+function posToRGB(x, y) {
+    const h = x * 360;
+    const l = 60 - (y * 40);  // 60% to 20% for more diversity
+    const s = 100;
+    return hslToRgb(h, s, l);
+}
+
+// 获取颜色字符串
+function getColorString(x, y) {
+    const h = Math.floor(x * 360);
+    const l = Math.floor(60 - (y * 40));
+    return `hsl(${h}, 100%, ${l}%)`;
+}
+
+function renderColorOptions() {
+    const box = $('colorGrid');
+    box.innerHTML = '';
+    gameState.options.forEach((opt, i) => {
+        const d = document.createElement('div');
+        d.className = 'color-opt';
+        d.style.background = getColorString(opt.x, opt.y);
+        d.onclick = () => {
+            document.querySelectorAll('.color-opt').forEach(e => e.classList.remove('selected'));
+            d.classList.add('selected');
+            gameState.target = opt;
+            $('confirmTargetBtn').disabled = false;
+        };
+        box.appendChild(d);
+    });
+}
+
+function renderMarkers(list, showTarget = false) {
+    document.querySelectorAll('.marker').forEach(e => e.remove());
+    const box = $('canvasContainer');
+    list.forEach(item => {
+        const m = document.createElement('div');
+        m.className = 'marker';
+        m.style.left = (item.x * 100) + '%';
+        m.style.top = (item.y * 100) + '%';
+        m.style.background = getColorString(item.x, item.y);
+        if (item.id === myId) m.style.border = '3px solid #333';
+        box.appendChild(m);
+    });
+    if (showTarget && gameState.target) {
+        const t = document.createElement('div');
+        t.className = 'marker target';
+        t.style.left = (gameState.target.x * 100) + '%';
+        t.style.top = (gameState.target.y * 100) + '%';
+        box.appendChild(t);
+    }
+}
+
+// 礼花特效
+function fireConfetti() {
+    const colors = ['#ff0', '#f00', '#0f0', '#00f', '#f0f'];
+    for (let i = 0; i < 50; i++) {
+        const p = document.createElement('div');
+        p.className = 'particle';
+        p.style.background = colors[Math.floor(Math.random() * colors.length)];
+        p.style.left = Math.random() * window.innerWidth + 'px';
+        p.style.top = Math.random() * window.innerHeight + 'px';
+        p.style.setProperty('--dx', (Math.random() - 0.5) * 200 + 'px');
+        p.style.setProperty('--dy', (Math.random() - 0.5) * 200 + 'px');
+        document.body.appendChild(p);
+        setTimeout(() => p.remove(), 3000);
+    }
+}
+
+// 交互
+cvs.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (gameState.phase !== 'guessing') return;
+    if (gameState.hostId === myId) return;
+    const r = cvs.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    if (isHost) {
+        gameState.guesses[myId] = {x,y};
+        syncState();
+    } else if (conn) {
+        conn.send({ type: 'GUESS', pos: {x,y} });
+        // 本地立即反馈
+        gameState.guesses[myId] = {x,y};
+    }
+    renderGameUI();
+});
+
+// 辅助
+function copyRoomId() {
+    const t = $('roomIdDisplay').innerText;
+    if (t.length > 5) {
+        navigator.clipboard.writeText(t);
+        alert("已复制房间号！");
+    }
+}
+
+function exitGame() {
+    if(confirm("确定退出吗？")) location.reload();
+}
+
+// 自动重绘
+window.addEventListener('resize', () => {
+    if(gameState.status === 'playing') drawCanvas();
+});
+</script>
+</body>
+</html>
